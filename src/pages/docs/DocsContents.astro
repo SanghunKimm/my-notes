@@ -1,26 +1,62 @@
 ---
 import { type CollectionEntry } from 'astro:content'
-
 import { getBlogCollection } from 'astro-pure/server'
 import { cn } from 'astro-pure/utils'
 
 export const prerender = true
 export const partial = true
 
+// 1. 데이터 가져오기
 const docsCollection = (await getBlogCollection('docs')) as CollectionEntry<'docs'>[]
-// Group docs by id first part (setup, integrations, advanced, etc.)
-const docsByCate = docsCollection.reduce((acc: { [key: string]: typeof docsCollection }, doc) => {
-  const id = doc.id.split('/')[0]
-  if (!acc[id]) acc[id] = [] as typeof docsCollection
-  acc[id].push(doc)
-  return acc
-}, {})
 
-const docCategories = {
-  setup: 'Setup',
-  integrations: 'Integrations',
-  advanced: 'Advanced'
+// 2. 카테고리 정의
+const docCategories: Record<string, string> = {
+  mathematics: 'Mathematics',
+  statistics: 'Statistics',
+  // setup: 'Setup',
+  // advanced: 'Advanced'
 }
+
+// 2-1. 소분류 순서 정의 (원하는 순서대로 폴더명을 적어주세요)
+// 여기에 적히지 않은 소분류는 맨 뒤로 밀려납니다.
+const subCategoryOrder: Record<string, string[]> = {
+  mathematics: ['calculus', 'linear-algebra', 'set-theory'],
+  statistics: ['intro', 'mathematical-statistics', 'regression'],
+  // 필요한 만큼 추가...
+};
+
+// 3. 데이터 구조화 (이 복잡한 로직을 HTML 밖으로 뺐습니다)
+// 결과 구조: { mathematics: { calculus: [...], General: [...] }, statistics: { ... } }
+type SubCategoryMap = Record<string, typeof docsCollection>;
+type CategoryMap = Record<string, SubCategoryMap>;
+
+const groupedDocs: CategoryMap = docsCollection.reduce((acc, doc) => {
+  const parts = doc.id.split('/');
+  const mainCatId = parts[0]; // mathematics
+
+  // 우리가 정의한 카테고리에 없으면 건너뜀 (예: setup 폴더인데 위 설정에 없으면 무시)
+  if (!docCategories[mainCatId]) return acc;
+
+  // 대분류 초기화
+  if (!acc[mainCatId]) {
+    acc[mainCatId] = {};
+  }
+
+  // 소분류 결정 (깊이가 3단계 이상이면 폴더명, 아니면 General)
+  // 예: mathematics/calculus/01.md -> calculus
+  // 예: mathematics/intro.md -> General
+  const subCat = parts.length > 2 ? parts[1] : 'General';
+
+  // 소분류 초기화
+  if (!acc[mainCatId][subCat]) {
+    acc[mainCatId][subCat] = [];
+  }
+
+  // 글 추가
+  acc[mainCatId][subCat].push(doc);
+  return acc;
+}, {} as CategoryMap);
+
 
 type Props = {
   title?: boolean
@@ -34,69 +70,98 @@ const { title = true, class: className, ...props } = Astro.props
   {title && <h2 class='text-foreground font-medium'>DOCS</h2>}
   <ul class='mt-4 flex flex-col gap-y-5'>
     {
-      Object.entries(docCategories).map(([id, title]: [string, string]) => (
-        <li>
-          <h3 class='text-muted-foreground text-xs tracking-widest uppercase'>{title}</h3>
-          <ul class='mt-2 flex flex-col'>
-            {docsByCate[id]
-              .sort((a, b) => a.data.order - b.data.order)
-              .map((doc) => (
-                <li class='docs-item flex relative ms-2 px-3 py-1 text-foreground/75 transition-all rounded-2xl'>
-                  <a class='flex-1 hover:text-foreground' href={`/docs/${doc.id}`}>
-                    {doc.data.title}
-                  </a>
-                </li>
+      // 정의된 카테고리 순서대로 출력
+      Object.entries(docCategories).map(([id, categoryTitle]) => {
+        const subGroups = groupedDocs[id];
+        if (!subGroups) return null; // 해당 카테고리에 글이 없으면 패스
+
+        return (
+          <li>
+            {/* 대분류 제목 */}
+            <h3 class='text-muted-foreground text-xs tracking-widest uppercase mb-2'>{categoryTitle}</h3>
+            
+            <div class="flex flex-col gap-y-3">
+              {Object.entries(subGroups)
+                // ▼▼▼ 소분류 정렬 로직 추가 ▼▼▼
+                .sort(([keyA], [keyB]) => {
+                  // 현재 대분류(id)에 해당하는 순서 목록을 가져옴
+                  const order = subCategoryOrder[id] || [];
+                  
+                  const indexA = order.indexOf(keyA);
+                  const indexB = order.indexOf(keyB);
+
+                  // 1. 'General'은 무조건 맨 위로 (필요 없으면 이 부분 삭제)
+                  if (keyA === 'General') return -1;
+                  if (keyB === 'General') return 1;
+
+                  // 2. 둘 다 순서 목록에 있으면 -> 목록 순서대로 비교
+                  if (indexA !== -1 && indexB !== -1) return indexA - indexB;
+
+                  // 3. 하나만 목록에 있으면 -> 목록에 있는 게 먼저 옴
+                  if (indexA !== -1) return -1;
+                  if (indexB !== -1) return 1;
+
+                  // 4. 둘 다 목록에 없으면 -> 알파벳 순서
+                  return keyA.localeCompare(keyB);
+                })
+                // ▲▲▲ 정렬 끝 ▲▲▲
+                .map(([subTitle, docs]) => (
+                <div class="ms-1">
+                  {/* 소분류 제목 (General은 숨김) */}
+                  {/* 소분류 제목 (Calculus, Linear-algebra 등) */}
+                  {subTitle !== 'General' && (
+                    <div class='text-sm font-medium text-muted-foreground/80 px-3 mb-1 mt-3'>
+                      {/* CSS capitalize를 지우고, JS로 직접 첫 글자를 대문자로 바꿉니다 */}
+                      {subTitle
+                        .replace(/-/g, ' ')
+                        .replace(/\b\w/g, (char) => char.toUpperCase())}
+                    </div>
+                  )}
+                  
+                  {/* 글 목록 */}
+                  <ul class='flex flex-col border-l border-border/40'>
+                    {docs
+                      .sort((a, b) => (a.data.order || 0) - (b.data.order || 0))
+                      .map((doc) => (
+                        <li class='docs-item flex relative px-3 py-1 text-foreground/75 transition-all rounded-r-md hover:text-primary'>
+                          <a class='flex-1 text-sm truncate' href={`/docs/${doc.id}`}>
+                            {doc.data.title}
+                          </a>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
               ))}
-          </ul>
-        </li>
-      ))
+            </div>
+          </li>
+        );
+      })
     }
   </ul>
 </docs-toc>
 
 <style>
-  docs-toc .docs-item::before {
-    content: '';
-    display: block;
-    position: absolute;
-    top: 5%;
-    bottom: 5%;
-    left: -0.5rem;
-    width: 2px;
-    background-color: hsl(var(--input) / var(--un-bg-opacity));
-  }
-
-  docs-toc :global(.docs-item.docs-hl) {
-    background-color: hsl(var(--muted) / var(--un-bg-opacity));
+  docs-toc .docs-item.docs-hl {
+    color: hsl(var(--primary) / var(--un-text-opacity));
     font-weight: 500;
-    & a {
-      color: hsl(var(--primary) / var(--un-text-opacity));
-    }
-
-    &::before {
-      background-color: hsl(var(--primary) / var(--un-bg-opacity));
-    }
+    border-left: 2px solid hsl(var(--primary));
+    background-color: hsl(var(--muted) / 0.3);
+    margin-left: -1px;
   }
 </style>
 
 <script>
   class DocsTOC extends HTMLElement {
     link: string = ''
-
-    constructor() {
-      super()
-      this.link = window.location.pathname
-    }
-
+    constructor() { super(); this.link = window.location.pathname; }
     connectedCallback() {
       const links = this.querySelectorAll('a')
       links.forEach((link) => {
         if (link.getAttribute('href') === this.link) {
-          link.parentElement?.classList.add('docs-hl')
+          link.closest('.docs-item')?.classList.add('docs-hl')
         }
       })
     }
   }
-
   customElements.define('docs-toc', DocsTOC)
 </script>
