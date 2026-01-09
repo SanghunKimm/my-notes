@@ -6,7 +6,6 @@ tags:
   - Draft
 language: 'Korean'
 # Remove or set false to turn draft page into normal ones
-draft: true
 ---
 
 **_이 글은 마크다운으로 쓰였습니다._**
