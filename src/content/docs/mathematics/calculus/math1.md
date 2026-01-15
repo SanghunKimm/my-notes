@@ -1,5 +1,5 @@
 ---
-title: 'FAQs'
+title: '문서 확인용'
 description: 'Frequently asked questions'
 order: 1
 ---
@@ -8,7 +8,7 @@ order: 1
 
 ### Blog specific path
 
-피타고라스 정리는 $a^2 + b^2 = c^2$ 입니다.
+글을 열시미 써 봅시다. 한글이 잘 안 써지네요 화나게. 
 
 $$
 \int_0^\infty e^{-x^2} dx = \frac{\sqrt{\pi}}{2}
